@@ -3,12 +3,14 @@
 Lets people sign in to the YOURLS admin area with their **Microsoft 365 / Entra ID (Azure AD)**
 account, using standard OpenID Connect (Authorization Code flow + PKCE). Access is restricted to
 members of one or more **Entra ID groups** you choose. Local username/password accounts defined
-in `config.php` keep working as a fallback — this plugin only takes over when a Microsoft 365
-login is actually in progress or an active Microsoft 365 session cookie is present.
+in `config.php` work by default; an option on the plugin settings page can disable local admin
+login after Microsoft sign-in has been verified.
 
 ## How it works
 
-- Adds a "Sign in with Microsoft 365" button above the normal login form.
+- Adds a "Sign in with Microsoft 365" button above the normal login form. When local admin login
+  is disabled, the username/password fields are hidden and browser admin access requires a valid
+  Microsoft 365 session.
 - On click, redirects to Microsoft's login page (`login.microsoftonline.com`) with PKCE.
 - On return, exchanges the authorization code for an ID token, verifies its signature against
   Microsoft's published signing keys (JWKS) and its `iss`/`tid`/`aud`/`nonce`/`exp`/`iat`/`nbf` claims, then checks
@@ -63,6 +65,10 @@ Set `YOURLS_PRIVATE` to `true`; YOURLS does not require authentication when the 
      display name) — find it under **Entra ID → Groups → (your group) → Overview**. Required;
      requires step 7 above (the groups claim) to be enabled on the app registration.
 4. Save. The "Sign in with Microsoft 365" button now appears on the login page.
+5. After confirming that Microsoft sign-in works for an allowed account, uncheck **Allow
+   username/password login to the admin area** and save if you want SSO-only admin access.
+   This blocks direct password submissions and existing local YOURLS login cookies too. The
+   setting defaults to enabled, so existing installations retain their local login fallback.
 
 ### About group-based access
 
@@ -90,6 +96,7 @@ define( 'YOURLS_M365_TENANT_ID', 'contoso.onmicrosoft.com' );
 define( 'YOURLS_M365_CLIENT_ID', '00000000-0000-0000-0000-000000000000' );
 define( 'YOURLS_M365_CLIENT_SECRET', 'your-client-secret-value' );
 define( 'YOURLS_M365_ALLOWED_GROUPS', '00000000-0000-0000-0000-000000000000' );
+define( 'YOURLS_M365_ALLOW_LOCAL_LOGIN', '0' ); // optional: disable local admin login
 ```
 
 ## Troubleshooting
@@ -122,8 +129,9 @@ off (`false`) once you're done, it shouldn't stay on in production.
   lower-cased. That value becomes the YOURLS username (`YOURLS_USER`) for that session — it is
   only used for identification/logging, not for the access decision itself.
 - API access (`yourls-api.php` with a signature/timestamp or username/password) is untouched by
-  this plugin and keeps working as before.
+  this plugin and keeps working as before, even when local admin login is disabled.
 - Logging out clears both the normal YOURLS cookie and this plugin's session cookie.
-- Local username/password and API authentication remain available through YOURLS core. If Entra
-  must be the only way to access the admin area, additional YOURLS or web-server controls are
-  required; this plugin does not enforce SSO-only access.
+- If Microsoft sign-in becomes unavailable after local admin login is disabled, restore access by
+  setting `YOURLS_M365_ALLOW_LOCAL_LOGIN` to `'1'` in `user/config.php`, or by changing the saved
+  `m365_allow_local_login` option to `1` in the database. A defined constant takes precedence
+  over the admin setting.

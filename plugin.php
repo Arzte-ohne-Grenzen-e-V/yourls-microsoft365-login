@@ -1,8 +1,8 @@
 <?php
 /*
 Plugin Name: Microsoft 365 Login
-Description: Sign in to the YOURLS admin area with a Microsoft 365 / Entra ID (Azure AD) account, using OpenID Connect (Authorization Code + PKCE). Local username/password logins keep working as a fallback. Configure under Plugins &rarr; Microsoft 365 Login.
-Version: 1.0
+Description: Sign in to the YOURLS admin area with a Microsoft 365 / Entra ID (Azure AD) account, using OpenID Connect (Authorization Code + PKCE). Local admin login can be disabled in the plugin settings.
+Version: 1.1
 Author: Michal Lenhart
 Author URI: https://skolskyit.guru
 */
@@ -23,10 +23,11 @@ if( !defined( 'YOURLS_M365_STATE_COOKIE' ) )   define( 'YOURLS_M365_STATE_COOKIE
  */
 function yourls_m365_const_map() {
     return array(
-        'tenant_id'       => 'YOURLS_M365_TENANT_ID',
-        'client_id'       => 'YOURLS_M365_CLIENT_ID',
-        'client_secret'   => 'YOURLS_M365_CLIENT_SECRET',
-        'allowed_groups'  => 'YOURLS_M365_ALLOWED_GROUPS',
+        'tenant_id'         => 'YOURLS_M365_TENANT_ID',
+        'client_id'         => 'YOURLS_M365_CLIENT_ID',
+        'client_secret'     => 'YOURLS_M365_CLIENT_SECRET',
+        'allowed_groups'    => 'YOURLS_M365_ALLOWED_GROUPS',
+        'allow_local_login' => 'YOURLS_M365_ALLOW_LOCAL_LOGIN',
     );
 }
 
@@ -41,6 +42,10 @@ function yourls_m365_get_setting( $key, $default = '' ) {
         return constant( $map[ $key ] );
     }
     return yourls_get_option( 'm365_' . $key, $default );
+}
+
+function yourls_m365_allow_local_login() {
+    return (string) yourls_m365_get_setting( 'allow_local_login', '1' ) === '1';
 }
 
 function yourls_m365_list_setting( $key ) {
@@ -315,7 +320,7 @@ function yourls_m365_shunt_is_valid_user( $pre ) {
     }
 
     // Let core handle the logout request itself; we clean up our own cookie via the 'logout' action
-    if( isset( $_GET['action'] ) && $_GET['action'] === 'logout' ) {
+    if( isset( $_GET['action'], $_REQUEST['nonce'] ) && $_GET['action'] === 'logout' ) {
         return $pre;
     }
 
@@ -348,6 +353,10 @@ function yourls_m365_shunt_is_valid_user( $pre ) {
 
         // Expired, tampered, or no longer allowed: stop sending a stale cookie
         yourls_m365_clear_cookie( YOURLS_M365_SESSION_COOKIE );
+    }
+
+    if( !yourls_m365_allow_local_login() ) {
+        return yourls__( 'Please sign in with Microsoft 365.' );
     }
 
     return $pre;
@@ -493,6 +502,11 @@ function yourls_m365_on_logout() {
 
 yourls_add_action( 'login_form_top', 'yourls_m365_login_button' );
 function yourls_m365_login_button() {
+    if( !yourls_m365_allow_local_login() ) {
+        // YOURLS renders its password fields directly, so hide them for the SSO-only UI.
+        // The authentication shunt above enforces the policy even for direct POST requests.
+        echo '<style>#login form p:has(#username), #login form p:has(#password), #login form p:has(#submit) { display:none; }</style>';
+    }
     if( !yourls_m365_secure_site() || !yourls_m365_get_setting( 'client_id' ) || !yourls_m365_get_setting( 'tenant_id' )
         || !yourls_m365_get_setting( 'client_secret' ) || yourls_m365_cookie_secret() === false ) {
         return;
@@ -507,7 +521,9 @@ function yourls_m365_login_button() {
     <p style="text-align:center; margin-bottom:1.5em;">
         <a href="<?php echo yourls_esc_url( $url ); ?>" class="button" style="display:inline-block; text-decoration:none;"><?php echo yourls_esc_html( $label ); ?></a>
     </p>
-    <p style="text-align:center; color:#888;"><?php yourls_e( '&mdash; or sign in with a local account &mdash;' ); ?></p>
+    <?php if( yourls_m365_allow_local_login() ): ?>
+        <p style="text-align:center; color:#888;"><?php yourls_e( '&mdash; or sign in with a local account &mdash;' ); ?></p>
+    <?php endif; ?>
     <?php
 }
 
@@ -548,6 +564,9 @@ function yourls_m365_maybe_save_settings() {
     if( !yourls_m365_setting_is_locked( 'allowed_groups' ) ) {
         yourls_update_option( 'm365_allowed_groups', yourls_m365_post_string( 'allowed_groups' ) );
     }
+    if( !yourls_m365_setting_is_locked( 'allow_local_login' ) ) {
+        yourls_update_option( 'm365_allow_local_login', isset( $_POST['allow_local_login'] ) ? '1' : '0' );
+    }
     yourls_update_option( 'm365_button_label', yourls_m365_post_string( 'button_label' ) );
 
     // Config changed: drop any cached signing keys so a tenant switch takes effect immediately
@@ -567,7 +586,7 @@ function yourls_m365_settings_page() {
     ?>
     <h2><?php yourls_e( 'Microsoft 365 Login' ); ?></h2>
 
-    <p><?php yourls_e( 'Lets people sign in to this admin area with their Microsoft 365 / Entra ID account. Local username/password logins configured in config.php keep working as a fallback.' ); ?></p>
+    <p><?php yourls_e( 'Lets people sign in to this admin area with their Microsoft 365 / Entra ID account. Local admin login can be enabled or disabled below.' ); ?></p>
     <?php if( yourls_m365_cookie_secret() === false ): ?>
         <p><strong><?php yourls_e( 'SSO is unavailable: set YOURLS_COOKIEKEY in config.php to a unique random value of at least 32 characters.' ); ?></strong></p>
     <?php endif; ?>
@@ -639,6 +658,19 @@ function yourls_m365_settings_page() {
             <tr>
                 <td><label for="m365_button_label"><?php yourls_e( 'Login button text' ); ?></label></td>
                 <td><input type="text" name="button_label" id="m365_button_label" value="<?php echo yourls_esc_attr( $button_label ); ?>" class="text" placeholder="<?php yourls_esc_attr_e( 'Sign in with Microsoft 365' ); ?>" /></td>
+            </tr>
+            <tr>
+                <td><label for="m365_allow_local_login"><?php yourls_e( 'Local admin login' ); ?></label></td>
+                <td>
+                    <label>
+                        <input type="checkbox" name="allow_local_login" id="m365_allow_local_login" value="1" <?php echo yourls_m365_allow_local_login() ? 'checked="checked"' : ''; ?> <?php echo yourls_m365_setting_is_locked( 'allow_local_login' ) ? 'disabled="disabled"' : ''; ?> />
+                        <?php yourls_e( 'Allow username/password login to the admin area' ); ?>
+                    </label>
+                    <p><em><?php yourls_e( 'When unchecked, existing local admin sessions are also denied. YOURLS API authentication is unaffected. Confirm Microsoft sign-in works before disabling this option.' ); ?></em></p>
+                    <?php if( yourls_m365_setting_is_locked( 'allow_local_login' ) ): ?>
+                        <p><em><?php yourls_e( 'Defined in config.php as YOURLS_M365_ALLOW_LOCAL_LOGIN.' ); ?></em></p>
+                    <?php endif; ?>
+                </td>
             </tr>
         </table>
         <p><em><?php yourls_e( 'An allowed group must be set, otherwise no Microsoft 365 account will be able to sign in.' ); ?></em></p>

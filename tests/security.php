@@ -16,10 +16,14 @@ $issuer = 'https://login.microsoftonline.com/' . $tenant_id . '/v2.0';
 $cookies = array();
 $token_response = '';
 $site_url = 'https://short.example';
+$api_request = false;
 
 function yourls_get_yourls_site() { global $site_url; return $site_url; }
 function yourls_get_option( $key, $default = null ) { global $options; return $options[$key] ?? $default; }
 function yourls_update_option( $key, $value ) { global $options; $options[$key] = $value; }
+function yourls_delete_option( $key ) { global $options; unset( $options[$key] ); }
+function yourls_verify_nonce( ...$args ) {}
+function yourls_add_notice( ...$args ) {}
 function yourls_add_filter( ...$args ) {}
 function yourls_add_action( ...$args ) {}
 function yourls_apply_filter( ...$args ) { return true; }
@@ -30,7 +34,7 @@ function yourls_setcookie( $name, $value, $expire, $path, $domain, $secure, $htt
     $cookies[$name] = compact( 'value', 'expire', 'path', 'domain', 'secure', 'httponly' );
     return true;
 }
-function yourls_is_API() { return false; }
+function yourls_is_API() { global $api_request; return $api_request; }
 function yourls_set_user( $user ) { $GLOBALS['user'] = $user; }
 function yourls__( $message ) { return $message; }
 function yourls_debug_log( $message ) {}
@@ -94,6 +98,27 @@ $options['m365_client_id'] = '44444444-4444-4444-4444-444444444444';
 check( yourls_m365_shunt_is_valid_user( null ) === null, 'Old SSO session survived client change' );
 $options['m365_client_id'] = '11111111-1111-1111-1111-111111111111';
 unset( $_COOKIE[YOURLS_M365_SESSION_COOKIE] );
+
+check( yourls_m365_allow_local_login(), 'Local admin login should be enabled by default' );
+check( yourls_m365_shunt_is_valid_user( null ) === null, 'Local admin fallback denied by default' );
+$options['m365_allow_local_login'] = '0';
+check( !yourls_m365_allow_local_login(), 'Local admin login setting ignored' );
+check( yourls_m365_shunt_is_valid_user( null ) !== null, 'Local admin cookie could reach core' );
+$_REQUEST = array( 'username' => 'local', 'password' => 'secret' );
+check( yourls_m365_shunt_is_valid_user( null ) !== null, 'Direct local password login could reach core' );
+$_REQUEST = array();
+$api_request = true;
+check( yourls_m365_shunt_is_valid_user( null ) === null, 'API authentication was blocked' );
+$api_request = false;
+$_GET = array( 'action' => 'logout' );
+check( yourls_m365_shunt_is_valid_user( null ) !== null, 'Logout without a nonce could reach core' );
+$_REQUEST = array( 'nonce' => 'test' );
+check( yourls_m365_shunt_is_valid_user( null ) === null, 'Logout with nonce did not reach core' );
+$_GET = $_REQUEST = array();
+$_COOKIE[YOURLS_M365_SESSION_COOKIE] = $cookie['value'];
+check( yourls_m365_shunt_is_valid_user( null ) === true, 'SSO session denied with local login disabled' );
+unset( $_COOKIE[YOURLS_M365_SESSION_COOKIE] );
+$options['m365_allow_local_login'] = '1';
 
 $key = openssl_pkey_new( array( 'private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA ) );
 $csr = openssl_csr_new( array( 'CN' => 'test.example' ), $key, array( 'digest_alg' => 'sha256' ) );
@@ -190,5 +215,12 @@ check( isset( $cookies[YOURLS_M365_SESSION_COOKIE] ), 'Valid callback did not cr
 
 $options['m365_tenant_id'] = 'other.onmicrosoft.com';
 check( yourls_m365_get_jwks() === array(), 'JWKS cache reused after tenant switch' );
+
+$_POST = array( 'yourls_m365_nonce' => 'test' );
+yourls_m365_maybe_save_settings();
+check( !yourls_m365_allow_local_login(), 'Unchecked local admin login option was not saved' );
+$_POST['allow_local_login'] = '1';
+yourls_m365_maybe_save_settings();
+check( yourls_m365_allow_local_login(), 'Checked local admin login option was not saved' );
 
 echo "Security checks passed\n";
