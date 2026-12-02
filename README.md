@@ -53,8 +53,8 @@ Set `YOURLS_PRIVATE` to `true`; YOURLS does not require authentication when the 
 
 ## 2. Activate and configure the plugin
 
-1. Copy this `microsoft365-login` folder into `user/plugins/` (already done if you're reading
-   this from that location).
+1. Download `microsoft365-login.zip` from the release's **Assets** section and extract it into
+   `user/plugins/`. The plugin file should be at `user/plugins/microsoft365-login/plugin.php`.
 2. In YOURLS admin, go to **Manage Plugins** and activate **Microsoft 365 Login**.
 3. Go to **Plugins → Microsoft 365 Login** and fill in:
    - **Tenant ID** — the Directory (tenant) ID, or your verified domain (e.g.

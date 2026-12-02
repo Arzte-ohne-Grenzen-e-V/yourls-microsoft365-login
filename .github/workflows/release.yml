@@ -18,13 +18,34 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Build YOURLS plugin package
+        run: |
+          package_dir="$RUNNER_TEMP/package/microsoft365-login"
+          mkdir -p "$package_dir"
+          cp plugin.php index.html README.md "$package_dir/"
+          php -l "$package_dir/plugin.php"
+
+          (
+            cd "$RUNNER_TEMP/package"
+            zip -q -r "$RUNNER_TEMP/microsoft365-login.zip" microsoft365-login
+          )
+          unzip -tq "$RUNNER_TEMP/microsoft365-login.zip"
+
       - name: Create release from commit messages
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ github.ref_name }}
         run: |
           if gh release view "$TAG_NAME" > /dev/null 2>&1; then
-            echo "Release $TAG_NAME already exists."
+            asset_names=$(gh release view "$TAG_NAME" --json assets --jq '.assets[].name')
+            if grep -Fxq 'microsoft365-login.zip' <<< "$asset_names"; then
+              echo "Release $TAG_NAME already has the YOURLS package."
+            else
+              gh release upload "$TAG_NAME" "$RUNNER_TEMP/microsoft365-login.zip"
+            fi
+            if [[ "$(gh release view "$TAG_NAME" --json isDraft --jq '.isDraft')" == true ]]; then
+              gh release edit "$TAG_NAME" --draft=false
+            fi
             exit 0
           fi
 
@@ -54,4 +75,5 @@ jobs:
             exit 1
           fi
 
-          gh release create "$TAG_NAME" --title "$TAG_NAME" --notes-file "$notes_file" --verify-tag
+          gh release create "$TAG_NAME" "$RUNNER_TEMP/microsoft365-login.zip" \
+            --title "$TAG_NAME" --notes-file "$notes_file" --verify-tag
