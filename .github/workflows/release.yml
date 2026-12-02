@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - '**'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -15,6 +21,7 @@ jobs:
       - name: Check out the tagged commit and history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -34,8 +41,10 @@ jobs:
       - name: Create release from commit messages
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
+          set -o pipefail
+
           if gh release view "$TAG_NAME" > /dev/null 2>&1; then
             asset_names=$(gh release view "$TAG_NAME" --json assets --jq '.assets[].name')
             if grep -Fxq 'microsoft365-login.zip' <<< "$asset_names"; then
@@ -50,8 +59,8 @@ jobs:
           fi
 
           release_tags=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --paginate --slurp \
-            --jq 'add | map(select(.draft == false)) | sort_by(.published_at) | reverse | .[].tag_name')
+            --paginate |
+            jq -sr 'add | map(select(.draft == false)) | sort_by(.published_at) | reverse | .[].tag_name')
           previous_tag=""
           while IFS= read -r candidate; do
             if [[ "$candidate" != "$TAG_NAME" ]] &&
